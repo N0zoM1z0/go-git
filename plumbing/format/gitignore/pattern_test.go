@@ -12,6 +12,44 @@ type PatternSuite struct{}
 
 var _ = Suite(&PatternSuite{})
 
+func (s *PatternSuite) TestNormalizeGitPattern(c *C) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "negated character class",
+			in:   "[!0-9].dat",
+			want: "[^0-9].dat",
+		},
+		{
+			name: "negated character class in glob",
+			in:   "head/[!0-9].dat",
+			want: "head/[^0-9].dat",
+		},
+		{
+			name: "escaped class opener",
+			in:   `\[!0-9].dat`,
+			want: `\[!0-9].dat`,
+		},
+		{
+			name: "unclosed class",
+			in:   "[!0-9.dat",
+			want: "[!0-9.dat",
+		},
+		{
+			name: "literal opener inside character class",
+			in:   "[[!]]",
+			want: "[[!]]",
+		},
+	}
+
+	for _, tt := range tests {
+		c.Assert(normalizeGitPattern(tt.in), Equals, tt.want, Commentf(tt.name))
+	}
+}
+
 func (s *PatternSuite) TestSimpleMatch_inclusion(c *C) {
 	p := ParsePattern("!vul?ano", nil)
 	r := p.Match([]string{"value", "vulkano", "tail"}, false)
@@ -118,6 +156,13 @@ func (s *PatternSuite) TestSimpleMatch_magicChars(c *C) {
 	p := ParsePattern("v[ou]l[kc]ano", nil)
 	r := p.Match([]string{"value", "volcano"}, false)
 	c.Assert(r, Equals, Exclude)
+}
+
+func (s *PatternSuite) TestSimpleMatch_negatedCharacterClass(c *C) {
+	p := ParsePattern("[!0-9].dat", nil)
+
+	c.Assert(p.Match([]string{"x.dat"}, false), Equals, Exclude)
+	c.Assert(p.Match([]string{"7.dat"}, false), Equals, NoMatch)
 }
 
 func (s *PatternSuite) TestSimpleMatch_wrongPattern_mismatch(c *C) {
@@ -268,6 +313,13 @@ func (s *PatternSuite) TestGlobMatch_magicChars(c *C) {
 	p := ParsePattern("**/head/v[ou]l[kc]ano", nil)
 	r := p.Match([]string{"value", "head", "volcano"}, false)
 	c.Assert(r, Equals, Exclude)
+}
+
+func (s *PatternSuite) TestGlobMatch_negatedCharacterClass(c *C) {
+	p := ParsePattern("head/[!0-9].dat", nil)
+
+	c.Assert(p.Match([]string{"head", "x.dat"}, false), Equals, Exclude)
+	c.Assert(p.Match([]string{"head", "7.dat"}, false), Equals, NoMatch)
 }
 
 func (s *PatternSuite) TestGlobMatch_wrongPattern_noTraversal_mismatch(c *C) {
